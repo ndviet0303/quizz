@@ -11,6 +11,12 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: { apiBase: 'http://localhost:8080/api' },
   },
+  // Production builds (Cloudflare Workers) call the API host directly; same-site cookies keep auth working.
+  $production: { runtimeConfig: { public: { apiBase: 'https://quiz-api.ziet.dev/api' } } },
+  nitro: {
+    // Must match the Worker connected in Cloudflare Workers Builds, or `wrangler deploy` targets a missing Worker.
+    cloudflare: { wrangler: { name: 'ziet-projects-quizz' } },
+  },
   app: {
     head: {
       htmlAttrs: { lang: 'vi' },

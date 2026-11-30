@@ -1,4 +1,4 @@
-# Portainer git stack. Required stack env vars: POSTGRES_PASSWORD, JWT_SECRET.
+# API + DB only; the frontend is a Cloudflare Worker (quiz.ziet.dev). Required stack env vars: POSTGRES_PASSWORD, JWT_SECRET.
 services:
   db:
     image: postgres:17
@@ -29,14 +29,6 @@ services:
       COOKIE_SECURE: "true"
       ALLOW_SIMULATED_PAYMENTS: "false"
       TRUST_PROXY: "true"
-
-  web:
-    build: ./frontend
-    restart: unless-stopped
-    depends_on:
-      - backend
-    ports:
-      - "${WEB_PORT:-8088}:80"
 
 volumes:
   pgdata:
