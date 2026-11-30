@@ -1,7 +1,10 @@
-# API + DB only; the frontend is a Cloudflare Worker (quiz.ziet.dev). Required stack env vars: POSTGRES_PASSWORD, JWT_SECRET.
+# Portainer stack (lab_agent). Frontend is a Cloudflare Worker (quiz.ziet.dev); this is API + DB only.
+# Stack env vars: POSTGRES_PASSWORD, JWT_SECRET (openssl rand -hex 32).
+# Caddy reaches the API as quizz-api:8080 over the external `production` network; the DB stays private.
 services:
   db:
     image: postgres:17
+    container_name: quizz-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: exam_studio
@@ -16,19 +19,27 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    image: registry.gitlab.com/bantool/ziet-projects/quizz/backend:latest
+    container_name: quizz-api
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://exam_studio:${POSTGRES_PASSWORD}@db:5432/exam_studio
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (openssl rand -hex 32)}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       PORT: "8080"
       FRONTEND_ORIGIN: https://quiz.ziet.dev
       COOKIE_SECURE: "true"
       ALLOW_SIMULATED_PAYMENTS: "false"
       TRUST_PROXY: "true"
+    networks:
+      - default
+      - production
+
+networks:
+  production:
+    external: true
 
 volumes:
   pgdata:
