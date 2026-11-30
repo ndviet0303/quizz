@@ -1,0 +1,21 @@
+schema: spec-driven
+
+context: |
+  Project: Exam Studio — Web ôn tập quiz, flashcards, tài liệu & template luyện tập cộng đồng (kiểu Studocu cho template luyện thi).
+  Stack:
+    - Backend: Rust (Axum + Tokio + SQLx + PostgreSQL 17 via Docker Compose).
+    - Frontend: Nuxt 3/4 (Vue 3 + TypeScript + Tailwind CSS + Lucide icons + Playwright E2E).
+  Design System:
+    - Strictly follow DESIGNSYSTEM.md and UIRULE.md cloned from Exam-Engine.
+    - macOS Finder / Apple Files / Linear / Notion aesthetic: 260px left sidebar, top toolbar (breadcrumb, search, filter, sort, actions), neutral white workspace on 8px grid, optional right inspector panel.
+    - Inter font, sentence-case headings, single blue accent (#007aff), no gradients, no purple/orange/pink/rainbow, no emojis, no decorative illustrations, no tables for library browsing (use Folder Card grid).
+  Domain & Business Rules:
+    - Evidence-based study methods: Active Recall / Retrieval Practice (Quiz & Exam mode), Spaced Repetition (SM-2) + Leitner Boxes (Box 1-5), Mistake/Weak-spot Drill, Interleaving Mix Mode, Feynman self-explanation notes, Pomodoro focus timer.
+    - Community Templates & Documents (Studocu-style): Users create personal templates/documents & banks, and can publish them publicly.
+    - Freemium 50% + 10k VND unlock: Templates/documents can be free (100%) or freemium (50% preview free, 10,000 VND to unlock full 100%). Backend API must enforce the 50% gate (never leak locked items before unlock).
+    - All OpenSpec artifacts and UI text should be clear and consistent (Vietnamese UI labels matching Exam-Engine conventions, English/technical identifiers in code).
+
+rules:
+  tasks:
+    - Break tasks into small, verifiable steps with explicit file paths and test commands.
+    - Include unit tests (cargo test, vitest), typecheck/lint, build checks, and Playwright E2E scenarios.

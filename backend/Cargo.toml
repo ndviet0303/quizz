@@ -1,0 +1,31 @@
+[package]
+name = "exam-studio-api"
+version = "0.1.0"
+edition = "2024"
+default-run = "exam-studio-api"
+
+[dependencies]
+argon2 = "0.6.0"
+axum = "0.8.9"
+axum-extra = { version = "0.12.6", features = ["cookie", "multipart"] }
+calamine = "0.39.0"
+chrono = { version = "0.4.45", features = ["serde"] }
+dotenvy = "0.15.7"
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
+rand = "0.10.4"
+regex = "1.13.2"
+rust_xlsxwriter = "0.105.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sqlx = { version = "0.8.6", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tower-http = { version = "0.7.1", features = ["cors", "trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+zip = { version = "9.9.0", default-features = false }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }

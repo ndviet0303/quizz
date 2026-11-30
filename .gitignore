@@ -1,0 +1,9 @@
+_reference/
+node_modules/
+target/
+.nuxt/
+.output/
+*.db
+*.db-wal
+*.db-shm
+.env
