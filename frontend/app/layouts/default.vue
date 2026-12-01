@@ -35,6 +35,9 @@ const nav = computed(() => {
   return all.filter(i => !i.auth || user.value)
 })
 
+// the login/register pages already ask the visitor to sign in
+const showGuestNotice = computed(() => !user.value && !['/login', '/register'].includes(route.path))
+
 const importKind = computed(() => (route.path.startsWith('/flashcards') ? 'deck' : 'bank'))
 
 async function signOut() {
@@ -138,6 +141,17 @@ async function signOut() {
       </header>
       <div class="flex min-h-0 flex-1">
         <main ref="mainEl" class="min-w-0 flex-1 overflow-y-auto px-4 py-8 md:px-8">
+          <p
+            v-if="showGuestNotice"
+            class="mb-6 max-w-3xl rounded-[12px] border border-border bg-white/70 px-4 py-3 text-sm"
+            data-testid="guest-notice"
+          >
+            Bạn đang dùng với tư cách khách: xem và làm đề miễn phí không cần đăng nhập, nhưng kết quả không được lưu.
+            <NuxtLink :to="`/login?next=${encodeURIComponent(route.fullPath)}`" class="font-medium text-accent">
+              Đăng nhập
+            </NuxtLink>
+            để lưu lịch sử và mở khóa nội dung freemium.
+          </p>
           <slot />
         </main>
         <aside v-if="inspector" class="w-[320px] shrink-0 overflow-y-auto border-l border-border/60 px-6 py-8" aria-label="Thông tin">

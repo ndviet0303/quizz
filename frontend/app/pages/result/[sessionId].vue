@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { SessionDetail } from '~/types/api'
 
-definePageMeta({ middleware: 'auth' })
-
 const { api } = useApi()
+const { user } = useAuth()
+const home = useHome()
 const id = useRoute().params.sessionId as string
 const session = ref<SessionDetail | null>(null)
 const error = ref('')
@@ -28,13 +28,15 @@ const stats = computed(() => session.value
 <template>
   <div>
     <LayoutSlot name="breadcrumb">
-      <NuxtLink to="/exams" class="hover:text-foreground">
-        Trang chủ
+      <NuxtLink :to="home.to" class="hover:text-foreground">
+        {{ home.label }}
       </NuxtLink>
-      <span>/</span>
-      <NuxtLink to="/history" class="hover:text-foreground">
-        Lịch sử thi
-      </NuxtLink>
+      <template v-if="user">
+        <span>/</span>
+        <NuxtLink to="/history" class="hover:text-foreground">
+          Lịch sử thi
+        </NuxtLink>
+      </template>
     </LayoutSlot>
 
     <p v-if="error" class="py-24 text-center text-sm text-error" role="alert">
@@ -63,12 +65,19 @@ const stats = computed(() => session.value
       <p class="mt-6 text-sm text-muted">
         Thời gian làm bài: {{ formatClock(session.elapsed_seconds) }}
       </p>
+      <p v-if="!user" class="mt-4 rounded-[12px] border border-border bg-white/70 p-3 text-sm" data-testid="guest-save-notice">
+        Kết quả này chưa được lưu vào lịch sử, hãy xem lại ngay nếu cần.
+        <NuxtLink :to="`/login?next=${encodeURIComponent('/library')}`" class="font-medium text-accent">
+          Đăng nhập
+        </NuxtLink>
+        để lưu các lần làm bài sau.
+      </p>
       <div class="mt-10 flex gap-2">
         <UiButton variant="primary" @click="navigateTo(`/review/${id}`)">
           Xem lại bài làm
         </UiButton>
-        <UiButton @click="navigateTo('/exams')">
-          Về Trang chủ
+        <UiButton @click="navigateTo(home.to)">
+          Về {{ home.label }}
         </UiButton>
       </div>
     </div>

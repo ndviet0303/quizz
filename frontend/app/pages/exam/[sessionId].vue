@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Answer, Question, SessionDetail } from '~/types/api'
 
-definePageMeta({ middleware: 'auth' })
-
 const { api } = useApi()
+const { user } = useAuth()
+const home = useHome()
 const route = useRoute()
 const id = route.params.sessionId as string
 
@@ -179,14 +179,15 @@ function stateOf(q: Question) {
 <template>
   <div>
     <LayoutSlot name="breadcrumb">
-      <NuxtLink to="/exams" class="hover:text-foreground">
-        Trang chủ
+      <NuxtLink :to="home.to" class="hover:text-foreground">
+        {{ home.label }}
       </NuxtLink>
       <template v-if="session">
         <span>/</span>
-        <NuxtLink :to="`/bank/${session.bank_id}`" class="truncate hover:text-foreground">
+        <NuxtLink v-if="user" :to="`/bank/${session.bank_id}`" class="truncate hover:text-foreground">
           {{ session.bank_title }}
         </NuxtLink>
+        <span v-else class="truncate text-foreground">{{ session.bank_title }}</span>
       </template>
     </LayoutSlot>
 
@@ -194,8 +195,8 @@ function stateOf(q: Question) {
       <p class="mb-4 text-sm text-error" role="alert">
         {{ error }}
       </p>
-      <UiButton @click="navigateTo('/exams')">
-        Về Trang chủ
+      <UiButton @click="navigateTo(home.to)">
+        Về {{ home.label }}
       </UiButton>
     </div>
 
@@ -217,7 +218,7 @@ function stateOf(q: Question) {
             {{ flagged.includes(current.id) ? 'Bỏ đánh dấu câu này' : 'Đánh dấu câu này' }}
           </UiButton>
         </section>
-        <FeynmanNote target-type="question" :target-id="current.id" />
+        <FeynmanNote v-if="user" target-type="question" :target-id="current.id" />
       </PageInspector>
 
       <h1 class="text-4xl font-semibold">

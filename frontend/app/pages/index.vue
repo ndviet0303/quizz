@@ -1,5 +1,5 @@
 <script setup lang="ts">
-await navigateTo('/exams', { replace: true })
+await navigateTo(useHome().value.to, { replace: true })
 </script>
 
 <template>

@@ -6,5 +6,5 @@ async fn migrations_apply(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(n, 6);
+    assert_eq!(n, 7);
 }

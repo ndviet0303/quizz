@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Note, Question, SessionDetail } from '~/types/api'
 
-definePageMeta({ middleware: 'auth' })
-
 const { api } = useApi()
+const { user } = useAuth()
+const home = useHome()
 const id = useRoute().params.sessionId as string
 const session = ref<SessionDetail | null>(null)
 const notes = ref<Record<string, string>>({})
@@ -11,9 +11,11 @@ const error = ref('')
 
 try {
   session.value = await api<SessionDetail>(`/sessions/${id}`)
-  const ids = session.value.questions.map(q => q.id).join(',')
-  const list = await api<Note[]>('/notes', { query: { target_type: 'question', target_ids: ids } })
-  notes.value = Object.fromEntries(list.map(n => [n.target_id, n.content]))
+  if (user.value) {
+    const ids = session.value.questions.map(q => q.id).join(',')
+    const list = await api<Note[]>('/notes', { query: { target_type: 'question', target_ids: ids } })
+    notes.value = Object.fromEntries(list.map(n => [n.target_id, n.content]))
+  }
 }
 catch (e) {
   error.value = errorMessage(e)
@@ -29,8 +31,8 @@ function verdict(q: Question) {
 <template>
   <div>
     <LayoutSlot name="breadcrumb">
-      <NuxtLink to="/exams" class="hover:text-foreground">
-        Trang chủ
+      <NuxtLink :to="home.to" class="hover:text-foreground">
+        {{ home.label }}
       </NuxtLink>
       <span>/</span>
       <NuxtLink :to="`/result/${id}`" class="hover:text-foreground">
@@ -93,7 +95,7 @@ function verdict(q: Question) {
             </p>
             <MarkdownView :source="q.explanation" />
           </div>
-          <div class="mt-4">
+          <div v-if="user" class="mt-4">
             <FeynmanNote target-type="question" :target-id="q.id" :initial="notes[q.id] ?? ''" :autoload="false" />
           </div>
         </li>

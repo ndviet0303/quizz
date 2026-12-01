@@ -507,3 +507,112 @@ async fn confirm_is_403_when_simulated_payments_off(pool: PgPool) {
         200
     );
 }
+
+async fn guest_start(s: &Shop) -> common::Resp {
+    call(
+        &s.app,
+        "POST",
+        "/api/sessions",
+        None,
+        Some(json!({"template_id": s.template_id})),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn guest_practices_a_free_template_without_an_account(pool: PgPool) {
+    let s = shop(&pool, 4, "free").await;
+    let start = guest_start(&s).await;
+    assert_eq!(start.status, 201, "{}", start.body);
+    assert_eq!(start.body["question_count"], 4);
+    let id = start.body["id"].as_str().unwrap();
+
+    let first = start.body["questions"][0]["id"].as_str().unwrap();
+    let mut answers = serde_json::Map::new();
+    answers.insert(first.to_string(), json!("x"));
+    let patch = call(
+        &s.app,
+        "PATCH",
+        &format!("/api/sessions/{id}"),
+        None,
+        Some(json!({"user_answers": answers})),
+    )
+    .await;
+    assert_eq!(patch.status, 200, "{}", patch.body);
+
+    let done = call(
+        &s.app,
+        "POST",
+        &format!("/api/sessions/{id}/submit"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(done.status, 200, "{}", done.body);
+    assert_eq!(done.body["status"], "completed");
+    let again = call(&s.app, "GET", &format!("/api/sessions/{id}"), None, None).await;
+    assert_eq!(again.status, 200, "{}", again.body);
+
+    // nobody to attach per-question stats to
+    let stats: i64 = sqlx::query_scalar("select count(*) from question_stats")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stats, 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn guest_needs_an_account_for_freemium(pool: PgPool) {
+    let s = shop(&pool, 4, "freemium").await;
+    assert_eq!(guest_start(&s).await.status, 401);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn guest_cannot_reach_a_signed_in_users_session(pool: PgPool) {
+    let s = shop(&pool, 4, "free").await;
+    let own = call(
+        &s.app,
+        "POST",
+        "/api/sessions",
+        Some(&s.author),
+        Some(json!({"template_id": s.template_id})),
+    )
+    .await;
+    assert_eq!(own.status, 201, "{}", own.body);
+    let url = format!("/api/sessions/{}", own.body["id"].as_str().unwrap());
+    assert_eq!(call(&s.app, "GET", &url, None, None).await.status, 404);
+    let patch = call(
+        &s.app,
+        "PATCH",
+        &url,
+        None,
+        Some(json!({"elapsed_seconds": 1})),
+    )
+    .await;
+    assert_eq!(patch.status, 404);
+    let submit = call(&s.app, "POST", &format!("{url}/submit"), None, None).await;
+    assert_eq!(submit.status, 404);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn guest_sessions_are_rate_limited_and_pruned(pool: PgPool) {
+    let s = shop(&pool, 2, "free").await;
+    sqlx::query(
+        "insert into exam_sessions (bank_id, questions_snapshot, started_at) \
+         select id, '[]'::jsonb, now() - interval '31 days' from question_banks limit 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(guest_start(&s).await.status, 201);
+    let left: i64 = sqlx::query_scalar("select count(*) from exam_sessions where user_id is null")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1, "the 31-day-old guest session is pruned");
+
+    for _ in 0..19 {
+        assert_eq!(guest_start(&s).await.status, 201);
+    }
+    assert_eq!(guest_start(&s).await.status, 429);
+}

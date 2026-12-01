@@ -205,7 +205,7 @@ async fn other_users_private_template_is_404(pool: PgPool) {
     )
     .await;
     assert_eq!(r.status, 404);
-    // and the anonymous caller is rejected outright
+    // guests may only start free public templates; a private one looks like it doesn't exist
     let anon = call(
         &c.app,
         "POST",
@@ -214,7 +214,7 @@ async fn other_users_private_template_is_404(pool: PgPool) {
         Some(json!({"template_id": tid})),
     )
     .await;
-    assert_eq!(anon.status, 401);
+    assert_eq!(anon.status, 404);
 }
 
 #[sqlx::test(migrations = "./migrations")]

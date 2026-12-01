@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use axum::{
     Json, Router,
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{bank_questions, owned_bank};
 use crate::{
     AppState,
-    auth::extractor::AuthUser,
+    auth::extractor::{AuthUser, MaybeUser},
     domain::{
         freemium::{entitled, preview_len},
         generator::{generate_from_template, shuffle_choices, template_pool},
@@ -23,11 +23,16 @@ use crate::{
         scorer::{is_attempted, is_correct, score_session},
     },
     error::{AppError, AppResult},
-    extract::{ApiJson, ApiPath, ApiQuery},
+    extract::{ApiJson, ApiPath, ApiQuery, ClientIp},
     models::{Question, SessionDetail, SessionSummary, Template},
 };
 
 const MSG_COMPLETED: &str = "Phiên thi đã hoàn thành.";
+
+// Guests may start free templates only; the cap keeps anonymous rows from being mass-produced.
+const GUEST_LIMIT: usize = 20;
+const GUEST_WINDOW: Duration = Duration::from_secs(60);
+const GUEST_KEEP_DAYS: i32 = 30;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -62,13 +67,18 @@ struct DetailRow {
     flagged_question_ids: Vec<String>,
 }
 
-pub async fn session_detail(pool: &PgPool, user_id: Uuid, id: Uuid) -> AppResult<SessionDetail> {
+/// `viewer` is the caller, if signed in; a session without an owner (guest practice) is open to anyone holding its id.
+pub async fn session_detail(
+    pool: &PgPool,
+    viewer: Option<Uuid>,
+    id: Uuid,
+) -> AppResult<SessionDetail> {
     let row = sqlx::query_as::<_, DetailRow>(&format!(
         "select {SUMMARY_COLS}, questions_snapshot, user_answers, flagged_question_ids \
-         from exam_sessions where id = $1 and user_id = $2"
+         from exam_sessions where id = $1 and (user_id = $2 or user_id is null)"
     ))
     .bind(id)
-    .bind(user_id)
+    .bind(viewer)
     .fetch_optional(pool)
     .await?
     .ok_or_else(AppError::not_found)?;
@@ -82,7 +92,8 @@ pub async fn session_detail(pool: &PgPool, user_id: Uuid, id: Uuid) -> AppResult
 
 /// What a new session is built from; shared by template, mistake-drill and mix sessions.
 pub struct NewSession<'a> {
-    pub user_id: Uuid,
+    /// `None` for a guest session.
+    pub user_id: Option<Uuid>,
     pub bank_id: Uuid,
     pub bank_title: &'a str,
     pub template_id: Option<Uuid>,
@@ -129,23 +140,48 @@ struct CreateBody {
 
 async fn create(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    MaybeUser(user): MaybeUser,
+    ClientIp(ip): ClientIp,
     ApiJson(body): ApiJson<CreateBody>,
 ) -> AppResult<(StatusCode, Json<SessionDetail>)> {
     let pool = &state.pool;
+    let viewer = user.map(|u| u.id);
+    if viewer.is_none() {
+        let r = state
+            .limiter
+            .check(&format!("guest-session:{ip}"), GUEST_LIMIT, GUEST_WINDOW);
+        if !r.allowed {
+            return Err(AppError::RateLimited {
+                retry_after_secs: r.retry_after_secs,
+            });
+        }
+    }
     let template = sqlx::query_as::<_, Template>(
         "select * from exam_templates where id = $1 and (user_id = $2 or is_public)",
     )
     .bind(body.template_id)
-    .bind(user.id)
+    .bind(viewer)
     .fetch_optional(pool)
     .await?
     .ok_or_else(AppError::not_found)?;
+    if viewer.is_none() {
+        // freemium needs an account (unlocking is per user)
+        if template.pricing != "free" {
+            return Err(AppError::unauthorized());
+        }
+        sqlx::query(
+            "delete from exam_sessions where user_id is null \
+             and started_at < now() - make_interval(days => $1)",
+        )
+        .bind(GUEST_KEEP_DAYS)
+        .execute(pool)
+        .await?;
+    }
 
     let mut questions = bank_questions(pool, template.bank_id).await?;
     let full_access = entitled(
         pool,
-        Some(user.id),
+        viewer,
         template.user_id,
         &template.pricing,
         "template",
@@ -168,7 +204,7 @@ async fn create(
     let id = insert_session(
         pool,
         NewSession {
-            user_id: user.id,
+            user_id: viewer,
             bank_id: template.bank_id,
             bank_title: &bank_title,
             template_id: Some(template.id),
@@ -182,7 +218,7 @@ async fn create(
     .await?;
     Ok((
         StatusCode::CREATED,
-        Json(session_detail(pool, user.id, id).await?),
+        Json(session_detail(pool, viewer, id).await?),
     ))
 }
 
@@ -207,7 +243,7 @@ async fn start_practice(
     let id = insert_session(
         &state.pool,
         NewSession {
-            user_id,
+            user_id: Some(user_id),
             bank_id: bank.id,
             bank_title: &bank.title,
             template_id: None,
@@ -221,7 +257,7 @@ async fn start_practice(
     .await?;
     Ok((
         StatusCode::CREATED,
-        Json(session_detail(&state.pool, user_id, id).await?),
+        Json(session_detail(&state.pool, Some(user_id), id).await?),
     ))
 }
 
@@ -308,10 +344,12 @@ async fn list(
 
 async fn detail(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    MaybeUser(user): MaybeUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> AppResult<Json<SessionDetail>> {
-    Ok(Json(session_detail(&state.pool, user.id, id).await?))
+    Ok(Json(
+        session_detail(&state.pool, user.map(|u| u.id), id).await?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -331,17 +369,18 @@ fn valid_answer(v: &Value) -> bool {
 
 async fn update(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    MaybeUser(user): MaybeUser,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<PatchBody>,
 ) -> AppResult<Json<SessionSummary>> {
+    let viewer = user.map(|u| u.id);
     let (status, ids): (String, Vec<Uuid>) = sqlx::query_as(
         "select status, coalesce((select array_agg((e->>'id')::uuid) \
          from jsonb_array_elements(questions_snapshot) e), '{}') \
-         from exam_sessions where id = $1 and user_id = $2",
+         from exam_sessions where id = $1 and (user_id = $2 or user_id is null)",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(viewer)
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(AppError::not_found)?;
@@ -369,10 +408,10 @@ async fn update(
         "update exam_sessions set user_answers = coalesce($3, user_answers), \
          elapsed_seconds = coalesce($4, elapsed_seconds), \
          flagged_question_ids = coalesce($5, flagged_question_ids) \
-         where id = $1 and user_id = $2 and status = 'in_progress'",
+         where id = $1 and (user_id = $2 or user_id is null) and status = 'in_progress'",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(viewer)
     .bind(body.user_answers.map(sqlx::types::Json))
     .bind(body.elapsed_seconds)
     .bind(body.flagged_question_ids.map(sqlx::types::Json))
@@ -381,9 +420,7 @@ async fn update(
     if done.rows_affected() == 0 {
         return Err(AppError::conflict(MSG_COMPLETED));
     }
-    Ok(Json(
-        session_detail(&state.pool, user.id, id).await?.summary,
-    ))
+    Ok(Json(session_detail(&state.pool, viewer, id).await?.summary))
 }
 
 async fn remove(
@@ -404,20 +441,22 @@ async fn remove(
 
 async fn submit(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    MaybeUser(user): MaybeUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> AppResult<Json<SessionDetail>> {
+    let viewer = user.map(|u| u.id);
     let mut tx = state.pool.begin().await?;
     // the row lock makes a concurrent double submit wait and then see "completed"
-    let (status, time_limit, elapsed) = sqlx::query_as::<_, (String, Option<i32>, i32)>(
-        "select status, time_limit_seconds, elapsed_seconds from exam_sessions \
-         where id = $1 and user_id = $2 for update",
-    )
-    .bind(id)
-    .bind(user.id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(AppError::not_found)?;
+    let (status, time_limit, elapsed, owner) =
+        sqlx::query_as::<_, (String, Option<i32>, i32, Option<Uuid>)>(
+            "select status, time_limit_seconds, elapsed_seconds, user_id from exam_sessions \
+             where id = $1 and (user_id = $2 or user_id is null) for update",
+        )
+        .bind(id)
+        .bind(viewer)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(AppError::not_found)?;
 
     if status != "completed" {
         let content = sqlx::query_as::<_, Content>(
@@ -448,19 +487,21 @@ async fn submit(
         .execute(&mut *tx)
         .await?;
 
-        let (mut qids, mut attempts, mut wrongs, mut flags) = (vec![], vec![], vec![], vec![]);
-        for q in &questions {
-            let answer = by_id.get(&q.id);
-            let attempted = answer.is_some_and(is_attempted);
-            qids.push(q.id);
-            attempts.push(i32::from(attempted));
-            wrongs.push(i32::from(
-                answer.is_some_and(|a| attempted && !is_correct(q, a)),
-            ));
-            flags.push(flagged.contains(&q.id.to_string()));
-        }
-        // questions deleted since the session started are skipped by the join
-        sqlx::query(
+        // guest sessions have no owner to attach per-question stats to
+        if let Some(owner) = owner {
+            let (mut qids, mut attempts, mut wrongs, mut flags) = (vec![], vec![], vec![], vec![]);
+            for q in &questions {
+                let answer = by_id.get(&q.id);
+                let attempted = answer.is_some_and(is_attempted);
+                qids.push(q.id);
+                attempts.push(i32::from(attempted));
+                wrongs.push(i32::from(
+                    answer.is_some_and(|a| attempted && !is_correct(q, a)),
+                ));
+                flags.push(flagged.contains(&q.id.to_string()));
+            }
+            // questions deleted since the session started are skipped by the join
+            sqlx::query(
             "insert into question_stats (user_id, bank_id, question_id, attempts, wrong_count, is_flagged, last_attempted_at) \
              select $1, q.bank_id, t.id, t.attempts, t.wrong, t.flagged, case when t.attempts > 0 then now() end \
              from unnest($2::uuid[], $3::int[], $4::int[], $5::bool[]) as t(id, attempts, wrong, flagged) \
@@ -471,14 +512,15 @@ async fn submit(
                is_flagged = question_stats.is_flagged or excluded.is_flagged, \
                last_attempted_at = coalesce(excluded.last_attempted_at, question_stats.last_attempted_at)",
         )
-        .bind(user.id)
+        .bind(owner)
         .bind(&qids)
         .bind(&attempts)
         .bind(&wrongs)
         .bind(&flags)
         .execute(&mut *tx)
         .await?;
+        }
     }
     tx.commit().await?;
-    Ok(Json(session_detail(&state.pool, user.id, id).await?))
+    Ok(Json(session_detail(&state.pool, viewer, id).await?))
 }

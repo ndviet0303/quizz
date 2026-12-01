@@ -31,7 +31,8 @@ function unlock() {
 }
 
 async function practice() {
-  if (!user.value) return navigateTo(`/login?next=${encodeURIComponent(route.fullPath)}`)
+  // free templates need no account; freemium ones do (unlocking is per user)
+  if (!user.value && item.value?.pricing !== 'free') return navigateTo(`/login?next=${encodeURIComponent(route.fullPath)}`)
   actionError.value = ''
   try {
     const s = await api<SessionSummary>('/sessions', { method: 'POST', body: { template_id: id } })
