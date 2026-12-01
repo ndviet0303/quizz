@@ -66,6 +66,7 @@ export interface Template {
   rules: ExamRule[]
   is_public: boolean
   pricing: Pricing
+  school: string | null
   published_at: string | null
   pool_count: number
 }
@@ -185,6 +186,7 @@ export interface LibraryTemplate {
   pricing: Pricing
   author_name: string
   subject_name: string
+  school: string | null
   bank_title: string
   published_at: string | null
   pool_count: number
@@ -216,6 +218,8 @@ export interface LibraryDocument {
   title: string
   pricing: Pricing
   author_name: string
+  subject_name: string | null
+  school: string | null
   template: TemplateRef | null
   block_count: number
   preview_blocks: number
@@ -244,6 +248,7 @@ export interface DocumentFull {
   template: TemplateRef | null
   is_public: boolean
   pricing: Pricing
+  school: string | null
   published_at: string | null
   updated_at: string
 }

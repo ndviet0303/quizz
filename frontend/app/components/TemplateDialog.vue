@@ -15,6 +15,7 @@ const shuffleAnswers = ref(true)
 const rules = ref<ExamRule[]>([])
 const isPublic = ref(false)
 const pricing = ref<Pricing>('free')
+const school = ref('')
 const error = ref('')
 const busy = ref(false)
 
@@ -39,6 +40,7 @@ watch(open, (isOpen) => {
   rules.value = t ? t.rules.map(r => ({ ...r, chapter: r.chapter ?? '', difficulty: r.difficulty ?? '' })) : [blankRule()]
   isPublic.value = t?.is_public ?? false
   pricing.value = t?.pricing ?? 'free'
+  school.value = t?.school ?? ''
 })
 
 async function save() {
@@ -60,13 +62,13 @@ async function save() {
     })),
   }
   try {
-    const publish = { is_public: isPublic.value, pricing: pricing.value }
+    const publish = { is_public: isPublic.value, pricing: pricing.value, school: school.value.trim() || null }
     if (props.template) {
       await api(`/templates/${props.template.id}`, { method: 'PATCH', body: { ...body, ...publish } })
     }
     else {
       const created = await api<Template>(`/banks/${props.bankId}/templates`, { method: 'POST', body })
-      if (isPublic.value || pricing.value !== 'free') {
+      if (isPublic.value || pricing.value !== 'free' || publish.school) {
         await api(`/templates/${created.id}`, { method: 'PATCH', body: publish })
       }
     }
@@ -159,6 +161,10 @@ async function save() {
           </UiSelect>
         </label>
       </div>
+      <label class="block space-y-1.5 text-sm">
+        <span class="font-medium">Trường (tùy chọn, hiện trong thư viện)</span>
+        <UiInput v-model="school" maxlength="100" :disabled="!isPublic" placeholder="Ví dụ: ĐH Bách Khoa" />
+      </label>
 
       <p v-if="error" class="text-sm text-error" role="alert">
         {{ error }}

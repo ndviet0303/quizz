@@ -11,6 +11,7 @@ const form = reactive({
   template_id: props.doc?.template_id ?? '',
   is_public: props.doc?.is_public ?? false,
   pricing: (props.doc?.pricing ?? 'free') as Pricing,
+  school: props.doc?.school ?? '',
 })
 const error = ref('')
 const busy = ref(false)
@@ -33,7 +34,7 @@ onMounted(async () => {
 async function save() {
   busy.value = true
   error.value = ''
-  const body = { ...form, template_id: form.template_id || null }
+  const body = { ...form, template_id: form.template_id || null, school: form.school.trim() || null }
   try {
     const saved = props.doc
       ? await api<DocumentFull>(`/documents/${props.doc.id}`, { method: 'PATCH', body })
@@ -82,6 +83,10 @@ async function remove() {
           <option value="free">Miễn phí</option>
           <option value="freemium">Freemium</option>
         </UiSelect>
+      </label>
+      <label class="block space-y-1 text-sm">
+        <span>Trường (tùy chọn)</span>
+        <UiInput v-model="form.school" maxlength="100" placeholder="Ví dụ: ĐH Bách Khoa" />
       </label>
       <p v-if="error" class="text-sm text-error" role="alert">
         {{ error }}

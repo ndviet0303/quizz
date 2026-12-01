@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::library::{SearchQuery, like_pattern};
+use super::{
+    clean_school,
+    library::{SearchQuery, like_pattern},
+};
 use crate::{
     AppState,
     auth::extractor::{AuthUser, MaybeUser},
@@ -159,6 +162,8 @@ struct PatchBody {
     template_id: Option<Option<Uuid>>,
     is_public: Option<bool>,
     pricing: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    school: Option<Option<String>>,
 }
 
 async fn update(
@@ -179,12 +184,14 @@ async fn update(
     if let Some(Some(tid)) = body.template_id {
         require_template(&state.pool, user.id, tid).await?;
     }
+    let school = body.school.map(clean_school).transpose()?;
     sqlx::query(
         "update study_documents set title = coalesce($2, title), \
          content_md = coalesce($3, content_md), \
          template_id = case when $4 then $5 else template_id end, \
          is_public = coalesce($6, is_public), pricing = coalesce($7, pricing), \
-         published_at = case when $6 is true and published_at is null then now() else published_at end \
+         published_at = case when $6 is true and published_at is null then now() else published_at end, \
+         school = case when $8 then $9 else school end \
          where id = $1",
     )
     .bind(id)
@@ -194,6 +201,8 @@ async fn update(
     .bind(body.template_id.flatten())
     .bind(body.is_public)
     .bind(body.pricing)
+    .bind(school.is_some())
+    .bind(school.flatten())
     .execute(&state.pool)
     .await?;
     Ok(Json(document_out(&state.pool, user.id, id).await?))
@@ -234,13 +243,17 @@ struct LibRow {
     author_name: String,
     template_id: Option<Uuid>,
     template_name: Option<String>,
+    subject_name: Option<String>,
+    school: Option<String>,
     published_at: Option<DateTime<Utc>>,
 }
 
 const LIB_SELECT: &str = "select d.id, d.title, d.content_md, d.pricing, d.user_id, \
-    u.display_name as author_name, d.template_id, t.name as template_name, d.published_at \
+    u.display_name as author_name, d.template_id, t.name as template_name, \
+    s.name as subject_name, d.school, d.published_at \
     from study_documents d join users u on u.id = d.user_id \
-    left join exam_templates t on t.id = d.template_id";
+    left join exam_templates t on t.id = d.template_id \
+    left join question_banks b on b.id = t.bank_id left join subjects s on s.id = b.subject_id";
 
 #[derive(Serialize)]
 struct LibraryDocumentDetail {
@@ -281,6 +294,8 @@ async fn present(
             title: row.title,
             pricing: row.pricing,
             author_name: row.author_name,
+            subject_name: row.subject_name,
+            school: row.school,
             template,
             block_count,
             preview_blocks,
@@ -300,6 +315,8 @@ struct LibListRow {
     author_name: String,
     template_id: Option<Uuid>,
     template_name: Option<String>,
+    subject_name: Option<String>,
+    school: Option<String>,
     published_at: Option<DateTime<Utc>>,
     block_count: i64,
 }
@@ -312,13 +329,15 @@ async fn library_list(
     // block_count mirrors `split_markdown_blocks` so content_md never leaves the database here
     let rows = sqlx::query_as::<_, LibListRow>(
         r"select d.id, d.title, d.pricing, d.user_id, u.display_name as author_name, d.template_id,
-         t.name as template_name, d.published_at,
+         t.name as template_name, s.name as subject_name, d.school, d.published_at,
          case when btrim(d.content_md, E' \t\r\n') = '' then 0::bigint else
          cardinality(regexp_split_to_array(btrim(d.content_md, E' \t\r\n'), E'\n[ \t]*\n'))::bigint end
          as block_count
          from study_documents d join users u on u.id = d.user_id
          left join exam_templates t on t.id = d.template_id
-         where d.is_public and ($1::text is null or d.title ilike $1 or t.name ilike $1)
+         left join question_banks b on b.id = t.bank_id left join subjects s on s.id = b.subject_id
+         where d.is_public and ($1::text is null or d.title ilike $1 or t.name ilike $1
+           or s.name ilike $1 or d.school ilike $1)
          order by d.published_at desc nulls last, d.id limit 200",
     )
     .bind(like_pattern(q.q.as_deref()))
@@ -343,6 +362,8 @@ async fn library_list(
                 title: row.title,
                 pricing: row.pricing,
                 author_name: row.author_name,
+                subject_name: row.subject_name,
+                school: row.school,
                 published_at: row.published_at,
             }
         })

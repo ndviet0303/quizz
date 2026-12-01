@@ -20,6 +20,20 @@ use crate::{
     models::{BankDetail, Question, QuestionBank, Template},
 };
 
+const MAX_SCHOOL_CHARS: usize = 100;
+
+/// The school tag as stored: trimmed, blank meaning "no school".
+pub fn clean_school(raw: Option<String>) -> AppResult<Option<String>> {
+    let school = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if school
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > MAX_SCHOOL_CHARS)
+    {
+        return Err(AppError::validation("Tên trường tối đa 100 ký tự."));
+    }
+    Ok(school)
+}
+
 /// The caller's bank, or 404 (foreign banks are indistinguishable from missing ones).
 pub async fn owned_bank(pool: &PgPool, user_id: Uuid, id: Uuid) -> AppResult<QuestionBank> {
     sqlx::query_as::<_, QuestionBank>("select * from question_banks where id = $1 and user_id = $2")

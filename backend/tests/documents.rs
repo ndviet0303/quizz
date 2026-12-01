@@ -352,6 +352,68 @@ async fn library_list_search_and_unpublish(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn library_documents_carry_school_and_the_attached_templates_subject(pool: PgPool) {
+    let app = app(pool);
+    let (author, _) = register(&app, "a@example.com").await;
+    let tid = template_for(&app, &author, false).await;
+    let r = new_doc(
+        &app,
+        &author,
+        json!({"title": "Tài liệu", "content_md": "a\n\nb", "template_id": tid}),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let uri = format!("/api/documents/{id}");
+
+    let published = call(
+        &app,
+        "PATCH",
+        &uri,
+        Some(&author),
+        Some(json!({"is_public": true, "school": " ĐH Bách Khoa "})),
+    )
+    .await;
+    assert_eq!(published.status, 200, "{}", published.body);
+    assert_eq!(published.body["school"], "ĐH Bách Khoa");
+
+    let list = call(&app, "GET", "/api/library/documents", None, None).await;
+    assert_eq!(list.body[0]["school"], "ĐH Bách Khoa");
+    assert_eq!(list.body[0]["subject_name"], "Toán");
+    let one = call(
+        &app,
+        "GET",
+        &format!("/api/library/documents/{id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(one.body["school"], "ĐH Bách Khoa");
+    assert_eq!(one.body["subject_name"], "Toán");
+    let found = call(&app, "GET", "/api/library/documents?q=khoa", None, None).await;
+    assert_eq!(found.body.as_array().unwrap().len(), 1);
+
+    let long = call(
+        &app,
+        "PATCH",
+        &uri,
+        Some(&author),
+        Some(json!({"school": "x".repeat(101)})),
+    )
+    .await;
+    assert_eq!(long.status, 400, "{}", long.body);
+    let cleared = call(
+        &app,
+        "PATCH",
+        &uri,
+        Some(&author),
+        Some(json!({"school": null})),
+    )
+    .await;
+    assert_eq!(cleared.body["school"], Value::Null);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn a_document_with_unlocks_cannot_be_deleted(pool: PgPool) {
     let app = app(pool.clone());
     let (author, _) = register(&app, "a@example.com").await;

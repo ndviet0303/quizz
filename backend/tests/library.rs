@@ -60,6 +60,34 @@ async fn get(app: &Router, uri: &str, token: Option<&str>) -> common::Resp {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn school_tag_is_trimmed_listed_searchable_and_clearable(pool: PgPool) {
+    let a = setup(&pool, 2, "Toán", "Ngân hàng").await;
+    let id = a.template("Đề 1").await;
+
+    let set = a
+        .publish(
+            &id,
+            json!({"is_public": true, "school": "  ĐH Bách Khoa  "}),
+        )
+        .await;
+    assert_eq!(set.status, 200, "{}", set.body);
+    assert_eq!(set.body["school"], "ĐH Bách Khoa");
+
+    let list = get(&a.app, "/api/library/templates", None).await;
+    assert_eq!(list.body[0]["school"], "ĐH Bách Khoa");
+    let found = get(&a.app, "/api/library/templates?q=b%C3%A1ch", None).await;
+    assert_eq!(found.body.as_array().unwrap().len(), 1);
+
+    // omitted keeps it; too long is rejected; null clears it
+    let keep = a.publish(&id, json!({"pricing": "free"})).await;
+    assert_eq!(keep.body["school"], "ĐH Bách Khoa");
+    let long = a.publish(&id, json!({"school": "x".repeat(101)})).await;
+    assert_eq!(long.status, 400, "{}", long.body);
+    let cleared = a.publish(&id, json!({"school": null})).await;
+    assert_eq!(cleared.body["school"], Value::Null);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn publish_lists_and_unpublish_hides(pool: PgPool) {
     let a = setup(&pool, 4, "Toán", "Ngân hàng").await;
     let id = a.template("Đề 1").await;

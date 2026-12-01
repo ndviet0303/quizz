@@ -50,6 +50,7 @@ struct Row {
     pricing: String,
     author_name: String,
     subject_name: String,
+    school: Option<String>,
     bank_title: String,
     published_at: Option<DateTime<Utc>>,
     user_id: Uuid,
@@ -59,7 +60,7 @@ struct Row {
 }
 
 const SELECT: &str = "select t.id, t.name, t.description, t.pricing, u.display_name as author_name, \
-    s.name as subject_name, b.title as bank_title, t.published_at, t.user_id, t.bank_id, t.rules \
+    s.name as subject_name, t.school, b.title as bank_title, t.published_at, t.user_id, t.bank_id, t.rules \
     from exam_templates t join users u on u.id = t.user_id \
     join question_banks b on b.id = t.bank_id join subjects s on s.id = b.subject_id";
 
@@ -94,6 +95,7 @@ async fn present<'a>(
             pricing: row.pricing,
             author_name: row.author_name,
             subject_name: row.subject_name,
+            school: row.school,
             bank_title: row.bank_title,
             published_at: row.published_at,
             pool_count: pool.len(),
@@ -141,7 +143,7 @@ async fn list(
 ) -> AppResult<Json<Vec<LibraryTemplate>>> {
     let rows = sqlx::query_as::<_, Row>(&format!(
         "{SELECT} where t.is_public and ($1::text is null or t.name ilike $1 \
-         or b.title ilike $1 or s.name ilike $1) order by t.published_at desc nulls last, t.id \
+         or b.title ilike $1 or s.name ilike $1 or t.school ilike $1) order by t.published_at desc nulls last, t.id \
          limit 200"
     ))
     .bind(like_pattern(q.q.as_deref()))
@@ -183,6 +185,7 @@ async fn list(
                 pricing: row.pricing,
                 author_name: row.author_name,
                 subject_name: row.subject_name,
+                school: row.school,
                 bank_title: row.bank_title,
                 published_at: row.published_at,
             }

@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{bank_questions, owned_bank, with_pool};
+use super::{bank_questions, clean_school, owned_bank, with_pool};
 use crate::{
     AppState,
     auth::extractor::AuthUser,
@@ -57,6 +57,8 @@ struct PatchBody {
     rules: Option<Vec<ExamRule>>,
     is_public: Option<bool>,
     pricing: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    school: Option<Option<String>>,
 }
 
 fn clean_rules(rules: Vec<ExamRule>) -> AppResult<Vec<ExamRule>> {
@@ -171,6 +173,10 @@ async fn update(
     if pricing != "free" && pricing != "freemium" {
         return Err(AppError::validation("Hình thức giá không hợp lệ."));
     }
+    let school = match body.school {
+        Some(s) => clean_school(s)?,
+        None => current.school,
+    };
     let is_public = body.is_public.unwrap_or(current.is_public);
     // published_at is set the first time a template goes public and kept afterwards
     let publish_now = is_public && current.published_at.is_none();
@@ -178,7 +184,7 @@ async fn update(
     let template = sqlx::query_as::<_, Template>(
         "update exam_templates set name = $2, description = $3, mode = $4, time_limit_seconds = $5, \
          shuffle_questions = $6, shuffle_answers = $7, rules = $8, is_public = $9, pricing = $10, \
-         published_at = case when $11 then now() else published_at end \
+         published_at = case when $11 then now() else published_at end, school = $12 \
          where id = $1 returning *",
     )
     .bind(id)
@@ -192,6 +198,7 @@ async fn update(
     .bind(is_public)
     .bind(pricing)
     .bind(publish_now)
+    .bind(school)
     .fetch_one(&state.pool)
     .await?;
     let questions = bank_questions(&state.pool, template.bank_id).await?;

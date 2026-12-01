@@ -217,6 +217,7 @@ mod tests {
             rules,
             is_public: false,
             pricing: "free".into(),
+            school: None,
             published_at: None,
             pool_count: 0,
         }

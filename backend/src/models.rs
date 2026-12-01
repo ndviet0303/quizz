@@ -133,6 +133,7 @@ pub struct Template {
     pub rules: Vec<ExamRule>,
     pub is_public: bool,
     pub pricing: String,
+    pub school: Option<String>,
     pub published_at: Option<DateTime<Utc>>,
     /// Filled in by the route after loading the bank's questions.
     #[sqlx(skip)]
@@ -301,6 +302,7 @@ pub struct StudyDocument {
     pub template_id: Option<Uuid>,
     pub is_public: bool,
     pub pricing: String,
+    pub school: Option<String>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -316,6 +318,7 @@ pub struct LibraryTemplate {
     pub pricing: String,
     pub author_name: String,
     pub subject_name: String,
+    pub school: Option<String>,
     pub bank_title: String,
     pub published_at: Option<DateTime<Utc>>,
     #[sqlx(skip)]
@@ -371,6 +374,9 @@ pub struct LibraryDocument {
     pub title: String,
     pub pricing: String,
     pub author_name: String,
+    /// Subject of the attached template's bank, if the document is attached to one.
+    pub subject_name: Option<String>,
+    pub school: Option<String>,
     pub template: Option<TemplateRef>,
     pub block_count: usize,
     pub preview_blocks: usize,
