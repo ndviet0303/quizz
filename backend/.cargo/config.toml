@@ -1,0 +1,4 @@
+# macOS 27 (ld-27106): with the default release strip, proc-macro dylibs (sqlx-macros) get a misaligned
+# LINKEDIT string pool that dyld rejects, so `cargo build --release` fails. Docker/Linux builds don't read this file.
+[profile.release]
+strip = "none"
